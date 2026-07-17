@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Papan Tugas Tim — Local-First</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ink: #14181F;
+    --ink-2: #1E2530;
+    --paper: #F1F3F2;
+    --card: #FFFFFF;
+    --steel: #5B6472;
+    --steel-light: #8A93A0;
+    --line: #DDE3E1;
+    --signal: #1FA97A;
+    --signal-dim: #CDEBE0;
+    --alert: #E15B4D;
+    --font-display: 'Space Grotesk', sans-serif;
+    --font-body: 'Inter', sans-serif;
+    --font-mono: 'IBM Plex Mono', monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: var(--paper);
+    font-family: var(--font-body);
+    color: var(--ink);
+  }
+  button { font-family: inherit; cursor: pointer; }
+  button:disabled { cursor: not-allowed; opacity: 0.5; }
+  button:focus-visible, input:focus-visible, select:focus-visible {
+    outline: 2px solid var(--signal);
+    outline-offset: 2px;
+  }
+
+  /* ---------- Toolbar ---------- */
+  .toolbar {
+    background: linear-gradient(180deg, var(--ink) 0%, var(--ink-2) 100%);
+    color: #fff;
+    padding: 14px 20px;
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    flex-wrap: wrap;
+  }
+  .brand { display: flex; flex-direction: column; gap: 2px; margin-right: auto; }
+  .brand-title { font-family: var(--font-display); font-weight: 700; font-size: 19px; letter-spacing: -0.01em; }
+  .brand-sub { font-family: var(--font-mono); font-size: 11px; color: #9AA5B1; letter-spacing: 0.02em; }
+
+  .signal-bars { display: flex; align-items: flex-end; gap: 2px; height: 14px; }
+  .signal-bars span { width: 4px; background: #3A4250; border-radius: 1px; transition: background 0.25s ease; }
+  .signal-bars span:nth-child(1) { height: 4px; }
+  .signal-bars span:nth-child(2) { height: 7px; }
+  .signal-bars span:nth-child(3) { height: 10px; }
+  .signal-bars span:nth-child(4) { height: 14px; }
+  .signal-bars.lvl-1 span:nth-child(1) { background: var(--alert); }
+  .signal-bars.lvl-2 span:nth-child(-n+2) { background: #E0A93D; }
+  .signal-bars.lvl-4 span { background: var(--signal); }
+  .signal-bars.pulse span:nth-child(1) { animation: pulse 1.1s ease-in-out infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.35; } }
+
+  .conn-status { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #C3CAD3; font-family: var(--font-mono); }
+
+  .avatar-stack { display: flex; }
+  .avatar {
+    width: 26px; height: 26px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: 600; color: #fff;
+    border: 2px solid var(--ink-2); margin-left: -8px; font-family: var(--font-body);
+  }
+  .avatar:first-child { margin-left: 0; }
+
+  .room-control {
+    display: flex; align-items: center; gap: 6px;
+    background: rgba(255,255,255,0.06);
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 8px; padding: 4px 4px 4px 10px;
+  }
+  .room-control label { font-family: var(--font-mono); font-size: 10px; color: #9AA5B1; text-transform: uppercase; letter-spacing: 0.04em; }
+  .room-control input { background: transparent; border: none; color: #fff; font-family: var(--font-mono); font-size: 13px; width: 90px; padding: 4px 2px; }
+  .room-control button { background: var(--signal); color: #06231A; border: none; border-radius: 6px; padding: 6px 10px; font-size: 12px; font-weight: 600; }
+  .room-control button.ghost { background: transparent; color: #C3CAD3; border: 1px solid rgba(255,255,255,0.16); }
+
+  /* ---------- Board ---------- */
+  .board { display: flex; gap: 16px; padding: 20px; align-items: flex-start; overflow-x: auto; }
+  .column {
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    width: 300px; min-width: 280px; flex-shrink: 0;
+    display: flex; flex-direction: column; max-height: calc(100vh - 100px);
+  }
+  .column-header { display: flex; align-items: center; justify-content: space-between; padding: 14px 14px 10px; border-bottom: 1px solid var(--line); }
+  .column-title { font-family: var(--font-display); font-weight: 600; font-size: 15px; }
+  .column-count { font-family: var(--font-mono); font-size: 11px; color: var(--steel); background: var(--paper); border-radius: 20px; padding: 2px 8px; }
+  .column-list { padding: 10px; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; flex: 1; min-height: 60px; }
+  .empty-hint { font-size: 12px; color: var(--steel-light); text-align: center; padding: 18px 6px; font-style: italic; }
+
+  .task-card {
+    background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--signal);
+    border-radius: 8px; padding: 10px 10px 8px;
+  }
+  .task-title { font-size: 13.5px; line-height: 1.45; word-break: break-word; }
+  .task-meta { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; }
+  .task-author { font-family: var(--font-mono); font-size: 10.5px; font-weight: 500; }
+  .task-updated { font-family: var(--font-mono); font-size: 10px; color: var(--steel-light); margin-top: 3px; }
+  .task-actions { display: flex; gap: 4px; }
+  .task-btn {
+    background: none; border: none; color: var(--steel-light);
+    font-size: 13px; padding: 2px 5px; border-radius: 4px;
+  }
+  .task-btn:hover { background: var(--paper); color: var(--ink); }
+  .task-btn.danger:hover { color: var(--alert); }
+
+  .add-task-row, .promote-row { padding: 10px; border-top: 1px solid var(--line); display: flex; gap: 6px; }
+  .add-task-row input, .promote-row select {
+    flex: 1; border: 1px solid var(--line); border-radius: 6px; padding: 8px 9px; font-size: 13px; font-family: inherit; min-width: 0;
+  }
+  .add-task-row button, .promote-row button {
+    background: var(--ink); color: #fff; border: none; border-radius: 6px; padding: 0 12px; font-size: 13px; font-weight: 500; white-space: nowrap;
+  }
+  .promote-row-label { font-family: var(--font-mono); font-size: 10px; color: var(--steel); text-transform: uppercase; letter-spacing: 0.03em; padding: 8px 10px 0; }
+
+  .local-note { font-family: var(--font-mono); font-size: 11px; color: var(--steel); text-align: center; padding: 6px 20px 20px; }
+
+  /* ---------- Modal onboarding ---------- */
+  .modal-overlay { position: fixed; inset: 0; background: rgba(20,24,31,0.55); display: flex; align-items: center; justify-content: center; z-index: 50; padding: 16px; }
+  .modal { background: var(--card); border-radius: 14px; padding: 28px; width: 100%; max-width: 360px; text-align: center; }
+  .modal h2 { font-family: var(--font-display); font-size: 20px; margin: 8px 0 6px; }
+  .modal p { font-size: 13px; color: var(--steel); line-height: 1.5; margin-bottom: 18px; }
+  .modal input { width: 100%; padding: 11px 12px; border: 1px solid var(--line); border-radius: 8px; font-size: 14px; margin-bottom: 12px; font-family: inherit; }
+  .modal button { width: 100%; padding: 11px; background: var(--ink); color: #fff; border: none; border-radius: 8px; font-size: 14px; font-weight: 600; }
+  .modal-icon { width: 40px; height: 40px; border-radius: 10px; background: var(--signal-dim); color: var(--signal); display: flex; align-items: center; justify-content: center; margin: 0 auto 12px; font-size: 18px; }
+
+  @media (max-width: 640px) {
+    .board { flex-direction: column; }
+    .column { width: 100%; max-height: none; }
+    .brand { margin-right: 0; }
+    .toolbar { justify-content: center; }
+  }
+</style>
+</head>
+<body>
+
+<div class="toolbar">
+  <div class="brand">
+    <div class="brand-title">📋 Papan Tugas Tim</div>
+    <div class="brand-sub">local-first · sinkron langsung antar perangkat</div>
+  </div>
+
+  <div class="conn-status">
+    <div class="signal-bars" id="signalBars"><span></span><span></span><span></span><span></span></div>
+    <span id="connLabel">Menghubungkan...</span>
+  </div>
+
+  <div class="avatar-stack" id="avatarStack"></div>
+
+  <div class="room-control">
+    <label>Ruangan</label>
+    <input id="roomInput" type="text" spellcheck="false">
+    <button id="joinBtn">Gabung</button>
+    <button id="copyBtn" class="ghost">Salin tautan undangan</button>
+  </div>
+</div>
+
+<div class="board" id="board"></div>
+<div class="local-note">🔒 Semua tugas tersimpan otomatis di perangkat ini — tetap bisa dipakai walau sinyal internet putus. Perubahan yang bentrok saat offline otomatis diselaraskan begitu tersambung lagi.</div>
+
+<div class="modal-overlay" id="onboardModal">
+  <div class="modal">
+    <div class="modal-icon">👋</div>
+    <h2>Siapa kamu?</h2>
+    <p>Nama ini dipakai supaya rekan tim tahu siapa yang menambah atau memindahkan tugas.</p>
+    <input id="nameInput" type="text" placeholder="Nama kamu" maxlength="24">
+    <button id="nameSubmit">Masuk ke papan tugas</button>
+  </div>
+</div>
+
+<script type="module">
+import * as Y from 'https://esm.sh/yjs@13.6.8';
+import { WebrtcProvider } from 'https://esm.sh/y-webrtc@10.3.0?deps=yjs@13.6.8';
+
+/* ============================================================
+   IDENTITAS PENGGUNA
+============================================================ */
+function colorFromName(name) {
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) hash = name.charCodeAt(i) + ((hash << 5) - hash);
+  const hue = Math.abs(hash) % 360;
+  return `hsl(${hue}, 62%, 42%)`;
+}
+function escapeHtml(str) {
+  const div = document.createElement('div');
+  div.textContent = str;
+  return div.innerHTML;
+}
+function initials(name) {
+  return name.trim().split(/\s+/).slice(0, 2).map(w => w[0]?.toUpperCase() || '').join('');
+}
+function timeAgo(ts) {
+  const diff = Math.max(0, Date.now() - ts);
+  const min = Math.floor(diff / 60000);
+  if (min < 1) return 'baru saja';
+  if (min < 60) return `${min} menit lalu`;
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return `${hr} jam lalu`;
+  return `${Math.floor(hr / 24)} hari lalu`;
+}
+
+let myName = localStorage.getItem('kanban-my-name');
+let myColor = myName ? colorFromName(myName) : null;
+
+const onboardModal = document.getElementById('onboardModal');
+const nameInput = document.getElementById('nameInput');
+const nameSubmit = document.getElementById('nameSubmit');
+
+function startApp() {
+  onboardModal.style.display = 'none';
+  initBoard();
+}
+if (myName) {
+  startApp();
+} else {
+  nameSubmit.addEventListener('click', () => {
+    const val = nameInput.value.trim();
+    if (!val) { nameInput.focus(); return; }
+    myName = val;
+    myColor = colorFromName(myName);
+    localStorage.setItem('kanban-my-name', myName);
+    startApp();
+  });
+  nameInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') nameSubmit.click(); });
+  nameInput.focus();
+}
+
+/* ============================================================
+   PAPAN
+============================================================ */
+function initBoard() {
+  // Setiap kolom = satu status. "promoteFrom" berarti kolom ini hanya
+  // diisi dengan MEMILIH tugas dari status sebelumnya, bukan mengetik bebas.
+  const COLUMNS = [
+    { key: 'todo', label: 'Perlu Dikerjakan', promoteFrom: null },
+    { key: 'doing', label: 'Dikerjakan', promoteFrom: 'todo' },
+    { key: 'done', label: 'Selesai', promoteFrom: 'doing' },
+  ];
+  const STAGE_ORDER = COLUMNS.map(c => c.key);
+
+  function randomCode(len = 5) {
+    const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
+    let out = '';
+    for (let i = 0; i < len; i++) out += chars[Math.floor(Math.random() * chars.length)];
+    return out;
+  }
+  const params = new URLSearchParams(location.search);
+  let room = params.get('room');
+  if (!room) {
+    room = 'tim-' + randomCode();
+    const url = new URL(location.href);
+    url.searchParams.set('room', room);
+    history.replaceState(null, '', url.toString());
+  }
+  document.getElementById('roomInput').value = room;
+
+  document.getElementById('joinBtn').addEventListener('click', () => {
+    const val = document.getElementById('roomInput').value.trim();
+    if (!val) return;
+    const url = new URL(location.href);
+    url.searchParams.set('room', val);
+    location.href = url.toString();
+  });
+  document.getElementById('copyBtn').addEventListener('click', async () => {
+    const url = new URL(location.href);
+    url.searchParams.set('room', document.getElementById('roomInput').value.trim() || room);
+    try {
+      await navigator.clipboard.writeText(url.toString());
+      const btn = document.getElementById('copyBtn');
+      const original = btn.textContent;
+      btn.textContent = 'Tersalin!';
+      setTimeout(() => (btn.textContent = original), 1500);
+    } catch {
+      prompt('Salin tautan ini manual:', url.toString());
+    }
+  });
+
+  /* ---------- penyimpanan lokal ---------- */
+  function toBase64(bytes) { let b=''; for (let i=0;i<bytes.length;i++) b+=String.fromCharCode(bytes[i]); return btoa(b); }
+  function fromBase64(base64) { const bin=atob(base64); const bytes=new Uint8Array(bin.length); for (let i=0;i<bin.length;i++) bytes[i]=bin.charCodeAt(i); return bytes; }
+  const STORAGE_KEY = `kanban-state-v2-${room}`;
+
+  /* ============================================================
+     DATA MODEL
+     Setiap tugas = SATU Y.Map dengan field "status" (bukan lagi
+     keanggotaan di beberapa array). Ini penting: kalau 2 orang
+     ubah status tugas yang sama saat offline, Yjs menggabungkannya
+     lewat last-writer-wins yang deterministik di field itu saja -
+     hasil akhirnya PASTI sama di semua perangkat, tidak ada tugas
+     yang dobel muncul di dua kolom.
+  ============================================================ */
+  const ydoc = new Y.Doc();
+  const tasksMap = ydoc.getMap('tasks');
+
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved) Y.applyUpdate(ydoc, fromBase64(saved), 'local-storage');
+  } catch (e) { console.warn('Gagal memuat data lokal:', e); }
+
+  ydoc.on('update', () => {
+    localStorage.setItem(STORAGE_KEY, toBase64(Y.encodeStateAsUpdate(ydoc)));
+  });
+
+  function addTask(title) {
+    const id = crypto.randomUUID();
+    ydoc.transact(() => {
+      const task = new Y.Map();
+      const now = Date.now();
+      task.set('title', title);
+      task.set('authorName', myName);
+      task.set('authorColor', myColor);
+      task.set('lastActionBy', myName);
+      task.set('status', 'todo');
+      task.set('createdAt', now);
+      task.set('updatedAt', now);
+      tasksMap.set(id, task);
+    });
+  }
+  function moveTask(id, newStatus) {
+    const task = tasksMap.get(id);
+    if (!task) return;
+    ydoc.transact(() => {
+      task.set('status', newStatus);
+      task.set('updatedAt', Date.now());
+      task.set('lastActionBy', myName);
+    });
+  }
+  function deleteTask(id) {
+    ydoc.transact(() => { tasksMap.delete(id); });
+  }
+  function prevStage(status) {
+    const idx = STAGE_ORDER.indexOf(status);
+    return idx > 0 ? STAGE_ORDER[idx - 1] : null;
+  }
+
+  /* ---------- render papan ---------- */
+  const board = document.getElementById('board');
+  board.innerHTML = COLUMNS.map(col => `
+    <div class="column" data-column="${col.key}">
+      <div class="column-header">
+        <span class="column-title">${col.label}</span>
+        <span class="column-count" data-count="${col.key}">0</span>
+      </div>
+      <div class="column-list" data-column-list="${col.key}"></div>
+      ${col.promoteFrom
+        ? `<div class="promote-row-label">Pindahkan tugas dari "${COLUMNS.find(c => c.key === col.promoteFrom).label}"</div>
+           <div class="promote-row">
+             <select data-promote-select="${col.key}"></select>
+             <button data-promote-btn="${col.key}">Pindahkan</button>
+           </div>`
+        : `<div class="add-task-row">
+             <input type="text" placeholder="Tambah tugas..." data-add-input="${col.key}" maxlength="140">
+             <button data-add-btn="${col.key}">+</button>
+           </div>`}
+    </div>
+  `).join('');
+
+  COLUMNS.forEach(col => {
+    if (!col.promoteFrom) {
+      const input = board.querySelector(`[data-add-input="${col.key}"]`);
+      const btn = board.querySelector(`[data-add-btn="${col.key}"]`);
+      const commit = () => {
+        const val = input.value.trim();
+        if (!val) return;
+        addTask(val);
+        input.value = '';
+        input.focus();
+      };
+      btn.addEventListener('click', commit);
+      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') commit(); });
+    } else {
+      const btn = board.querySelector(`[data-promote-btn="${col.key}"]`);
+      btn.addEventListener('click', () => {
+        const select = board.querySelector(`[data-promote-select="${col.key}"]`);
+        if (select.value) moveTask(select.value, col.key);
+      });
+    }
+  });
+
+  document.addEventListener('click', (e) => {
+    const delBtn = e.target.closest('[data-del]');
+    if (delBtn) deleteTask(delBtn.dataset.del);
+    const backBtn = e.target.closest('[data-back]');
+    if (backBtn) {
+      const status = backBtn.dataset.status;
+      const prev = prevStage(status);
+      if (prev) moveTask(backBtn.dataset.back, prev);
+    }
+  });
+
+  let renderScheduled = false;
+  function scheduleRender() {
+    if (renderScheduled) return;
+    renderScheduled = true;
+    requestAnimationFrame(() => { renderScheduled = false; render(); });
+  }
+  ydoc.on('update', scheduleRender);
+
+  function tasksByStatus(status) {
+    return [...tasksMap.entries()]
+      .filter(([, t]) => t.get('status') === status)
+      .sort((a, b) => a[1].get('updatedAt') - b[1].get('updatedAt'));
+  }
+
+  function render() {
+    COLUMNS.forEach(col => {
+      const listEl = board.querySelector(`[data-column-list="${col.key}"]`);
+      const entries = tasksByStatus(col.key);
+      board.querySelector(`[data-count="${col.key}"]`).textContent = entries.length;
+
+      if (entries.length === 0) {
+        listEl.innerHTML = `<div class="empty-hint">Belum ada tugas</div>`;
+      } else {
+        listEl.innerHTML = entries.map(([id, task]) => {
+          const title = escapeHtml(task.get('title') || '');
+          const authorName = escapeHtml(task.get('authorName') || '?');
+          const authorColor = task.get('authorColor') || '#999';
+          const lastActionBy = task.get('lastActionBy');
+          const showLastAction = lastActionBy && lastActionBy !== task.get('authorName');
+          const showBack = !!prevStage(col.key);
+          return `
+            <div class="task-card" style="border-left-color:${authorColor}">
+              <div class="task-title">${title}</div>
+              <div class="task-meta">
+                <span class="task-author" style="color:${authorColor}">${authorName}</span>
+                <span class="task-actions">
+                  ${showBack ? `<button class="task-btn" data-back="${id}" data-status="${col.key}" title="Kembalikan ke tahap sebelumnya">◀</button>` : ''}
+                  <button class="task-btn danger" data-del="${id}" title="Hapus tugas">✕</button>
+                </span>
+              </div>
+              <div class="task-updated">${showLastAction ? `dipindahkan oleh ${escapeHtml(lastActionBy)} · ` : ''}${timeAgo(task.get('updatedAt'))}</div>
+            </div>`;
+        }).join('');
+      }
+
+      if (col.promoteFrom) {
+        const select = board.querySelector(`[data-promote-select="${col.key}"]`);
+        const candidates = tasksByStatus(col.promoteFrom);
+        const btn = board.querySelector(`[data-promote-btn="${col.key}"]`);
+        if (candidates.length === 0) {
+          select.innerHTML = `<option value="">Tidak ada tugas untuk dipindahkan</option>`;
+          select.disabled = true;
+          btn.disabled = true;
+        } else {
+          select.disabled = false;
+          btn.disabled = false;
+          select.innerHTML = candidates.map(([id, t]) =>
+            `<option value="${id}">${escapeHtml(t.get('title'))} — ${escapeHtml(t.get('authorName'))}</option>`
+          ).join('');
+        }
+      }
+    });
+  }
+  render();
+
+  /* ============================================================
+     KONEKSI
+  ============================================================ */
+  const provider = new WebrtcProvider(room, ydoc, {
+    signaling: ['wss://signaling.yjs.dev', 'wss://y-webrtc-eu.fly.dev'],
+  });
+  provider.awareness.setLocalStateField('user', { name: myName, color: myColor });
+
+  const signalBars = document.getElementById('signalBars');
+  const connLabel = document.getElementById('connLabel');
+  const avatarStack = document.getElementById('avatarStack');
+
+  function setSignal(level, label, pulsing) {
+    signalBars.className = 'signal-bars lvl-' + level + (pulsing ? ' pulse' : '');
+    connLabel.textContent = label;
+  }
+  function peerCount() { return Math.max(0, provider.awareness.getStates().size - 1); }
+  function refreshConnUI() {
+    const n = peerCount();
+    if (!provider.connected) setSignal(1, 'Offline — bekerja dari data lokal', true);
+    else if (n === 0) setSignal(2, 'Tersambung — menunggu rekan tim', false);
+    else setSignal(4, `Tersambung dengan ${n} rekan tim`, false);
+  }
+  provider.on('status', () => refreshConnUI());
+  provider.awareness.on('change', () => {
+    refreshConnUI();
+    const states = [...provider.awareness.getStates().values()].filter(s => s.user);
+    avatarStack.innerHTML = states.map(s => `
+      <div class="avatar" style="background:${s.user.color}" title="${escapeHtml(s.user.name)}">${initials(s.user.name)}</div>
+    `).join('');
+  });
+  refreshConnUI();
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Demo Local-First & CRDT (Lintas Device)</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: #f2f3f5;
+    margin: 0;
+    padding: 32px 16px;
+  }
+  .container {
+    max-width: 640px;
+    margin: 0 auto;
+    background: #fff;
+    padding: 28px;
+    border-radius: 12px;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.08);
+  }
+  h2 { margin-top: 0; }
+  .hint { color: #555; font-size: 14px; line-height: 1.5; }
+  .room-bar {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 16px;
+    flex-wrap: wrap;
+  }
+  .room-bar input {
+    flex: 1;
+    min-width: 160px;
+    padding: 10px 12px;
+    border: 1px solid #d7d9dc;
+    border-radius: 8px;
+    font-size: 14px;
+  }
+  .room-bar button {
+    padding: 10px 14px;
+    border: none;
+    border-radius: 8px;
+    background: #6366f1;
+    color: #fff;
+    font-size: 14px;
+    cursor: pointer;
+  }
+  .room-bar button.secondary {
+    background: #e5e7eb;
+    color: #333;
+  }
+  .room-bar button:hover { opacity: 0.9; }
+  textarea {
+    width: 100%;
+    height: 220px;
+    padding: 12px;
+    font-size: 16px;
+    line-height: 1.5;
+    border: 1px solid #d7d9dc;
+    border-radius: 8px;
+    resize: vertical;
+    font-family: inherit;
+  }
+  textarea:focus { outline: 2px solid #6366f1; border-color: transparent; }
+  .status {
+    margin-top: 12px;
+    font-size: 13px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .status.ok { color: #16a34a; }
+  .status.warn { color: #d97706; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  .footer-note { margin-top: 10px; font-size: 12px; color: #888; }
+</style>
+</head>
+<body>
+
+<div class="container">
+  <h2>🌐 Kolaborasi Catatan Lintas Device (CRDT + WebRTC)</h2>
+  <p class="hint">
+    Buka link ini di 2 device / akun / browser yang <b>beda</b>, pastikan "Kode Ruangan" di bawah
+    <b>sama persis</b> di kedua sisi, lalu ketik. Koneksi awal butuh internet (untuk kenalan lewat signaling
+    server), setelah itu data mengalir langsung peer-to-peer.
+  </p>
+
+  <div class="room-bar">
+    <input id="roomInput" type="text" placeholder="kode-ruangan-kamu">
+    <button id="joinBtn">Gabung</button>
+    <button id="copyBtn" class="secondary">Salin Link Ruangan</button>
+  </div>
+
+  <textarea id="editor" placeholder="Ketik sesuatu di sini..."></textarea>
+  <div class="status" id="status"><span class="dot"></span> Menyiapkan...</div>
+  <div class="footer-note" id="peerNote"></div>
+</div>
+
+<script type="module">
+// Pin versi yjs yang sama untuk yjs & y-webrtc lewat ?deps= supaya keduanya
+// pakai instance Y.Doc yang identik (kalau beda instance, y-webrtc akan error).
+import * as Y from 'https://esm.sh/yjs@13.6.8';
+import { WebrtcProvider } from 'https://esm.sh/y-webrtc@10.3.0?deps=yjs@13.6.8';
+
+const statusDiv = document.getElementById('status');
+const peerNote = document.getElementById('peerNote');
+const textarea = document.getElementById('editor');
+const roomInput = document.getElementById('roomInput');
+const joinBtn = document.getElementById('joinBtn');
+const copyBtn = document.getElementById('copyBtn');
+
+// --- Ambil kode ruangan dari URL (?room=...), default kalau belum ada ---
+const params = new URLSearchParams(location.search);
+const room = params.get('room') || 'demo-crdt-room';
+roomInput.value = room;
+
+joinBtn.addEventListener('click', () => {
+  const newRoom = roomInput.value.trim();
+  if (!newRoom) return;
+  const url = new URL(location.href);
+  url.searchParams.set('room', newRoom);
+  location.href = url.toString(); // reload dengan ruangan baru
+});
+
+copyBtn.addEventListener('click', async () => {
+  const url = new URL(location.href);
+  url.searchParams.set('room', roomInput.value.trim() || room);
+  try {
+    await navigator.clipboard.writeText(url.toString());
+    copyBtn.textContent = 'Tersalin!';
+    setTimeout(() => (copyBtn.textContent = 'Salin Link Ruangan'), 1500);
+  } catch {
+    prompt('Salin link ini manual:', url.toString());
+  }
+});
+
+// --- util base64 <-> Uint8Array untuk localStorage ---
+function toBase64(bytes) {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary);
+}
+function fromBase64(base64) {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+const STORAGE_KEY = `crdt-demo-state-${room}`;
+const ydoc = new Y.Doc();
+const ytext = ydoc.getText('shared-text');
+
+// 1. Muat state lokal (kalau device ini pernah nulis di ruangan ini sebelumnya)
+try {
+  const saved = localStorage.getItem(STORAGE_KEY);
+  if (saved) Y.applyUpdate(ydoc, fromBase64(saved), 'local-storage');
+} catch (e) {
+  console.warn('Gagal memuat state lokal:', e);
+}
+textarea.value = ytext.toString();
+
+// 2. Diff sederhana supaya kursor tidak lompat & perubahan presisi
+function applyTextDiff(ytext, newText) {
+  const oldText = ytext.toString();
+  if (oldText === newText) return;
+  let start = 0;
+  while (start < oldText.length && start < newText.length && oldText[start] === newText[start]) start++;
+  let oldEnd = oldText.length;
+  let newEnd = newText.length;
+  while (oldEnd > start && newEnd > start && oldText[oldEnd - 1] === newText[newEnd - 1]) {
+    oldEnd--; newEnd--;
+  }
+  ydoc.transact(() => {
+    if (oldEnd > start) ytext.delete(start, oldEnd - start);
+    if (newEnd > start) ytext.insert(start, newText.slice(start, newEnd));
+  }, 'local-typing');
+}
+
+// 3. Provider WebRTC: penghubung sungguhan lintas device/akun/jaringan
+const provider = new WebrtcProvider(room, ydoc, {
+  signaling: [
+    'wss://signaling.yjs.dev',
+    'wss://y-webrtc-eu.fly.dev'
+  ]
+});
+
+provider.on('status', ({ connected }) => {
+  if (connected) {
+    statusDiv.className = 'status ok';
+    statusDiv.innerHTML = `<span class="dot"></span> Terhubung ke signaling server (ruangan: "${room}")`;
+  } else {
+    statusDiv.className = 'status warn';
+    statusDiv.innerHTML = `<span class="dot"></span> Terputus dari signaling server, mencoba lagi...`;
+  }
+});
+
+provider.awareness.on('change', () => {
+  const peerCount = provider.awareness.getStates().size - 1; // kurangi diri sendiri
+  peerNote.textContent = peerCount > 0
+    ? `${peerCount} peserta lain terhubung di ruangan ini.`
+    : 'Belum ada peserta lain. Buka link yang sama di device lain untuk terhubung.';
+});
+
+// 4. Setiap dokumen CRDT berubah (dari kita atau dari peer)
+ydoc.on('update', (update, origin) => {
+  localStorage.setItem(STORAGE_KEY, toBase64(Y.encodeStateAsUpdate(ydoc)));
+
+  if (origin !== 'local-typing') {
+    const hadFocus = document.activeElement === textarea;
+    const { selectionStart, selectionEnd } = textarea;
+    const newValue = ytext.toString();
+    if (textarea.value !== newValue) {
+      textarea.value = newValue;
+      if (hadFocus) {
+        textarea.selectionStart = Math.min(selectionStart, newValue.length);
+        textarea.selectionEnd = Math.min(selectionEnd, newValue.length);
+      }
+    }
+  }
+});
+
+// 5. Ketikan pengguna -> CRDT
+textarea.addEventListener('input', () => {
+  applyTextDiff(ytext, textarea.value);
+});
+
+statusDiv.className = 'status warn';
+statusDiv.innerHTML = '<span class="dot"></span> Menghubungkan ke signaling server...';
+</script>
+</body>
+</html>
